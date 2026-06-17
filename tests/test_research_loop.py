@@ -1,14 +1,20 @@
 import json
+from pathlib import Path
 
+from industry_scout.cli import main
 from industry_scout.research_loop import (
     build_agent_brief,
     advance_workflow,
+    allowed_runtime_roots,
     append_workflow_events,
     classify_followup_task_type,
     default_run_dir,
+    ensure_workflow_input_path_allowed,
+    ensure_workflow_run_dir_allowed,
     evaluate_gate,
     load_state,
     load_tasks,
+    project_root,
     start_workflow,
     workflow_payload,
 )
@@ -98,6 +104,36 @@ def test_research_loop_persists_round_and_tasks(tmp_path):
 def test_default_run_dir_uses_fixed_home(monkeypatch, tmp_path):
     monkeypatch.setenv("INDUSTRY_SCOUT_HOME", str(tmp_path / "home"))
     assert default_run_dir("AI Data Center Liquid Cooling") == tmp_path / "home" / "runs" / "ai-data-center-liquid-cooling"
+
+
+def test_workflow_run_dir_allows_fixed_home(monkeypatch, tmp_path):
+    monkeypatch.setenv("INDUSTRY_SCOUT_HOME", str(tmp_path / "home"))
+    run_dir = default_run_dir("Allowed Industry")
+
+    ensure_workflow_run_dir_allowed(run_dir)
+
+    assert Path(tmp_path / "home" / "runs") in allowed_runtime_roots()
+
+
+def test_workflow_input_rejects_repo_root_temp_json(tmp_path):
+    blocked_input = project_root() / "cpo_supply_chain_input.json"
+
+    try:
+        ensure_workflow_input_path_allowed(blocked_input, tmp_path / "run")
+    except ValueError as exc:
+        assert "Temporary research inputs" in str(exc)
+    else:
+        raise AssertionError("repo root temporary input should be rejected")
+
+
+def test_cli_workflow_rejects_repo_root_run_dir(monkeypatch, capsys):
+    monkeypatch.chdir(project_root())
+
+    exit_code = main(["workflow", "start", "examples/example_input.json", "--output", "."])
+
+    captured = capsys.readouterr()
+    assert exit_code == 2
+    assert "Workflow run_dir must be under one of" in captured.err
 
 
 def test_workflow_event_materialization_updates_current_input(tmp_path):

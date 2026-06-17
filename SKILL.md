@@ -90,6 +90,14 @@ industry-scout workflow next ~/.industry-scout/runs/industrial-inspection-drones
 
 联网可用时优先使用 `fetch edgar/procurement/patents/trade` 获取 S/A 级来源。`fetch news` 默认只产生 D 级线索记录，不能直接支持结论。
 
+## 工作区边界
+
+- 临时研究输入只能写入 `~/.industry-scout/runs/{run}/` 或 `/tmp`。
+- research state 只能写入 `~/.industry-scout/runs/`，除非用户显式指定 `INDUSTRY_SCOUT_HOME` 或 `--output`。
+- 本 repo 根目录只放源码、`docs/`、`references/`、`schemas/`、`examples/`、`tests/` 和项目配置。
+- 不要在本 repo 创建 `.learnings/`。如果需要记录 agent 自我改进内容，应使用该 skill 自己配置的仓库外存储位置。
+- 不要在本 repo 根目录创建临时 `*_input.json`、`events.jsonl`、`input_current.json`、`state.json`、`tasks.json`、`latest_report.md`、`next_actions.md` 或 `rounds/`。
+
 ## 禁止事项
 
 - 不输出买入、卖出、目标价或仓位建议。
@@ -122,7 +130,7 @@ industry-scout workflow next ~/.industry-scout/runs/industrial-inspection-drones
 报告末尾的后续任务不是“报告没写完”，而是研究状态的一部分。必须区分结论前置条件、置信度提升项、持续监控项和估值补充项。
 CLI 不能替代 AI 自动完成证据判断。Agent 必须根据 `workflow brief` 查证并追加事件，再运行 `workflow next`。不要把 `next_actions.md` 直接作为最终回复交给用户，除非遇到真实阻塞。
 
-`exploratory` 或 `preliminary` 是继续研究信号。Agent 不能把“完成 1 轮公开资料研究”当作最终交付，除非用户明确只要求 quick scan、时间/轮次预算已经用完，或下一步任务需要付费、私有、不可访问来源。若仍有 high priority open task，最终回复必须说明“当前只是研究快照”，并继续执行任务或明确阻塞原因。
+`exploratory` 或 `preliminary` 是继续研究信号。Agent 不能把“完成 1 轮公开资料研究”当作最终交付，除非用户明确只要求 quick scan、时间/轮次预算已经用完，或下一步任务需要付费、私有、不可访问来源。若仍有 active `conclusion_blocker` task，最终回复必须说明“当前只是研究快照”，并继续执行任务或明确阻塞原因。
 
 默认落盘目录是 `~/.industry-scout/runs/{industry-name-slug}`；可用 `INDUSTRY_SCOUT_HOME` 或 `--output` 覆盖。
 
@@ -142,7 +150,7 @@ CLI 不能替代 AI 自动完成证据判断。Agent 必须根据 `workflow brie
 
 退出条件：
 
-- `report_confidence = report-ready` 且无 high priority open task；
+- `report_confidence = report-ready` 且无 active `conclusion_blocker` task；
 - 所有 remaining tasks 都是持续监控项，且不影响本轮核心结论；
 - 关键来源不可访问、需要付费数据、需要用户提供私有文件，或用户设置了时间/轮次上限。
 
@@ -150,7 +158,7 @@ CLI 不能替代 AI 自动完成证据判断。Agent 必须根据 `workflow brie
 
 - 一轮输出只是 snapshot，不是完整行业研究。
 - 如果 `state.status` 是 `exploratory` 或 `preliminary`，Agent 必须继续读取 `next_actions.md` 和 `tasks.json`。
-- 如果仍有 high priority open task，不得说“研究完成”；只能说“第 N 轮快照已生成，正在/需要继续验证”。
+- 如果仍有 active `conclusion_blocker` task，不得说“研究完成”；只能说“第 N 轮快照已生成，正在/需要继续验证”。
 - 最终答复前必须运行 `industry-scout workflow gate RUN_DIR --strict`。
 - `gate.can_finish=false` 时不得输出最终报告，只能继续执行 `workflow brief` 或说明具体阻塞。
 - `gate.can_finish_snapshot=true` 只表示可以输出阶段性快照；`gate.can_finish_final=true` 才表示完整研究可收尾。

@@ -9,3 +9,18 @@ build/
 dist/
 *.egg-info/
 .DS_Store
+
+# Runtime research state belongs under ~/.industry-scout/runs/{run}/ or /tmp.
+.learnings/
+/.industry-scout/
+/.industry_scout/
+/*_input.json
+/base_input.json
+/input_current.json
+/events*.jsonl
+/state.json
+/tasks.json
+/latest_report.md
+/next_actions.md
+/rounds/
+/report.md

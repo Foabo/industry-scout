@@ -86,6 +86,17 @@ rounds/round_001.json
 
 `fetch news` 默认只生成 D 级线索。新闻、社媒、招聘和 AI 摘要必须先升级为 S/A/B/C 证据，才能进入正式结论。
 
+## 工作区边界
+
+运行态文件不应写入 repo 根目录：
+
+- 临时研究输入写入 `~/.industry-scout/runs/{run}/` 或 `/tmp`。
+- research state 写入 `~/.industry-scout/runs/`。
+- repo 根目录只放源码、`docs/`、`references/`、`schemas/`、`examples/`、`tests/` 和项目配置。
+- `.learnings/` 不允许写入本 repo。
+
+根目录里的 `*_input.json`、`events.jsonl`、`input_current.json`、`state.json`、`tasks.json`、`latest_report.md`、`next_actions.md` 和 `rounds/` 都应视为误放的运行产物。
+
 ## 输入 JSON 示例
 
 ```json

@@ -15,6 +15,8 @@ from .research_loop import (
     advance_workflow,
     append_workflow_events,
     default_run_dir,
+    ensure_workflow_input_path_allowed,
+    ensure_workflow_run_dir_allowed,
     evaluate_gate,
     materialize_workflow_input,
     start_workflow,
@@ -32,6 +34,22 @@ def _load_json(path: Path) -> dict[str, Any]:
         raise SystemExit("MVP only supports JSON input. Convert YAML to JSON first.")
     with path.open("r", encoding="utf-8") as file:
         return json.load(file)
+
+
+def _json_text(payload: Any) -> str:
+    return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+def _print_json(payload: Any) -> None:
+    print(_json_text(payload))
+
+
+def _write_or_print_text(text: str, output: str | None, message: str) -> None:
+    if output:
+        Path(output).write_text(text, encoding="utf-8")
+        print(message.format(output=output))
+    else:
+        print(text)
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
@@ -58,22 +76,18 @@ def cmd_report(args: argparse.Namespace) -> int:
     report = IndustryReport.from_dict(_load_json(Path(args.input)))
     rank_companies(report.key_companies)
     markdown = generate_markdown_report(report)
-    if args.output:
-        Path(args.output).write_text(markdown, encoding="utf-8")
-        print(f"Wrote report to {args.output}")
-    else:
-        print(markdown)
+    _write_or_print_text(markdown, args.output, "Wrote report to {output}")
     return 0
 
 
 def cmd_queries(args: argparse.Namespace) -> int:
     queries = generate_queries(args.industry, region=args.region, purpose=args.purpose)
-    print(json.dumps(queries, ensure_ascii=False, indent=2))
+    _print_json(queries)
     return 0
 
 
 def cmd_source_plan(args: argparse.Namespace) -> int:
-    print(json.dumps(source_plan(args.industry, region=args.region, purpose=args.purpose), ensure_ascii=False, indent=2))
+    _print_json(source_plan(args.industry, region=args.region, purpose=args.purpose))
     return 0
 
 
@@ -89,11 +103,7 @@ def cmd_fetch(args: argparse.Namespace) -> int:
         print(f"Fetch failed: {exc}", file=sys.stderr)
         return 2
     payload = records_to_json(records)
-    if args.output:
-        Path(args.output).write_text(payload, encoding="utf-8")
-        print(f"Wrote {len(records)} records to {args.output}")
-    else:
-        print(payload)
+    _write_or_print_text(payload, args.output, f"Wrote {len(records)} records to {{output}}")
     return 0
 
 
@@ -105,11 +115,7 @@ def cmd_intake(args: argparse.Namespace) -> int:
         supports_industry_layer=args.supports_industry_layer,
     )
     payload = intake_to_json(result)
-    if args.output:
-        Path(args.output).write_text(payload, encoding="utf-8")
-        print(f"Wrote intake result to {args.output}")
-    else:
-        print(payload)
+    _write_or_print_text(payload, args.output, "Wrote intake result to {output}")
     return 0
 
 
@@ -122,7 +128,7 @@ def cmd_vector_add(args: argparse.Namespace) -> int:
 
 def cmd_vector_query(args: argparse.Namespace) -> int:
     results = query_documents(Path(args.store), args.query, limit=args.limit)
-    print(json.dumps(results, ensure_ascii=False, indent=2))
+    _print_json(results)
     return 0
 
 
@@ -149,22 +155,28 @@ def cmd_confidence(args: argparse.Namespace) -> int:
             for company in report.key_companies
         ],
     }
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    _print_json(payload)
     return 0
 
 
 def cmd_workflow_start(args: argparse.Namespace) -> int:
     report = IndustryReport.from_dict(_load_json(Path(args.input)))
     run_dir = Path(args.output).expanduser() if args.output else default_run_dir(report.industry_name)
+    try:
+        ensure_workflow_run_dir_allowed(run_dir)
+        ensure_workflow_input_path_allowed(Path(args.input), run_dir)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     start_workflow(run_dir, Path(args.input))
-    print(json.dumps(workflow_payload(run_dir), ensure_ascii=False, indent=2))
+    _print_json(workflow_payload(run_dir))
     return 0
 
 
 def cmd_workflow_next(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir).expanduser()
     advance_workflow(run_dir)
-    print(json.dumps(workflow_payload(run_dir), ensure_ascii=False, indent=2))
+    _print_json(workflow_payload(run_dir))
     return 0
 
 
@@ -177,7 +189,7 @@ def cmd_workflow_append(args: argparse.Namespace) -> int:
         "events": str(run_dir / "events.jsonl"),
         "next_command": f"industry-scout workflow next {run_dir}",
     }
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    _print_json(payload)
     return 0
 
 
@@ -185,13 +197,13 @@ def cmd_workflow_materialize(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir).expanduser()
     path = materialize_workflow_input(run_dir)
     payload = {"run_dir": str(run_dir), "input_current": str(path)}
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    _print_json(payload)
     return 0
 
 
 def cmd_workflow_gate(args: argparse.Namespace) -> int:
     payload = evaluate_gate(Path(args.run_dir).expanduser())
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    _print_json(payload)
     if args.strict and not payload["can_finish"]:
         return 1
     return 0
@@ -203,14 +215,11 @@ def cmd_workflow_brief(args: argparse.Namespace) -> int:
         "task": None,
         "instruction": "No active verification task remains. Run workflow gate before final response.",
     }
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    _print_json(payload)
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="industry-scout")
-    subparsers = parser.add_subparsers(dest="command", required=True)
-
+def _add_core_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     validate_parser = subparsers.add_parser("validate", help="Validate structured industry input.")
     validate_parser.add_argument("input")
     validate_parser.set_defaults(func=cmd_validate)
@@ -230,6 +239,16 @@ def build_parser() -> argparse.ArgumentParser:
     queries_parser.add_argument("--purpose", default="research")
     queries_parser.set_defaults(func=cmd_queries)
 
+    review_parser = subparsers.add_parser("review", help="Run research quality review gate.")
+    review_parser.add_argument("input")
+    review_parser.set_defaults(func=cmd_review)
+
+    confidence_parser = subparsers.add_parser("confidence", help="Assess report and company confidence.")
+    confidence_parser.add_argument("input")
+    confidence_parser.set_defaults(func=cmd_confidence)
+
+
+def _add_source_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     source_plan_parser = subparsers.add_parser("source-plan", help="Generate prioritized source connector plan.")
     source_plan_parser.add_argument("industry")
     source_plan_parser.add_argument("--region", default="global")
@@ -252,6 +271,8 @@ def build_parser() -> argparse.ArgumentParser:
     intake_parser.add_argument("--supports-industry-layer", action="store_true")
     intake_parser.set_defaults(func=cmd_intake)
 
+
+def _add_vector_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     vector_add_parser = subparsers.add_parser("vector-add", help="Add evidence or source JSON to the local JSONL vector store.")
     vector_add_parser.add_argument("input")
     vector_add_parser.add_argument("--store", default=".industry_scout/vector_store.jsonl")
@@ -263,14 +284,8 @@ def build_parser() -> argparse.ArgumentParser:
     vector_query_parser.add_argument("--limit", type=int, default=5)
     vector_query_parser.set_defaults(func=cmd_vector_query)
 
-    review_parser = subparsers.add_parser("review", help="Run research quality review gate.")
-    review_parser.add_argument("input")
-    review_parser.set_defaults(func=cmd_review)
 
-    confidence_parser = subparsers.add_parser("confidence", help="Assess report and company confidence.")
-    confidence_parser.add_argument("input")
-    confidence_parser.set_defaults(func=cmd_confidence)
-
+def _add_workflow_commands(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     workflow_parser = subparsers.add_parser("workflow", help="Persistent Agent workflow with gate and execution brief.")
     workflow_subparsers = workflow_parser.add_subparsers(dest="workflow_command", required=True)
 
@@ -301,13 +316,25 @@ def build_parser() -> argparse.ArgumentParser:
     workflow_brief_parser.add_argument("run_dir")
     workflow_brief_parser.set_defaults(func=cmd_workflow_brief)
 
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="industry-scout")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    _add_core_commands(subparsers)
+    _add_source_commands(subparsers)
+    _add_vector_commands(subparsers)
+    _add_workflow_commands(subparsers)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

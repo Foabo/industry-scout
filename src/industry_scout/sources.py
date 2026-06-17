@@ -3,56 +3,19 @@ from __future__ import annotations
 import json
 import os
 import re
-import urllib.error
 import urllib.parse
-import urllib.request
-from dataclasses import asdict
-from datetime import date
 from typing import Any, Callable
 
 from .models import SourceRecord
+from .source_http import SourceFetchError, fetch_json, post_json
+from .source_records import record_id, records_to_json, source_record, today
 
 JsonFetcher = Callable[[str, str | None, dict[str, str] | None, int], Any]
-
-
-class SourceFetchError(RuntimeError):
-    pass
-
-
-def fetch_json(
-    url: str,
-    method: str | None = None,
-    headers: dict[str, str] | None = None,
-    timeout: int = 20,
-) -> Any:
-    request = urllib.request.Request(url, method=method or "GET", headers=headers or {})
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            body = response.read().decode("utf-8")
-            return json.loads(body)
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise SourceFetchError(f"Failed to fetch {url}: {exc}") from exc
-
-
-def post_json(url: str, payload: dict[str, Any], headers: dict[str, str] | None = None, timeout: int = 20) -> Any:
-    request_headers = {"Content-Type": "application/json", "Accept": "application/json"}
-    request_headers.update(headers or {})
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        method="POST",
-        headers=request_headers,
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            body = response.read().decode("utf-8")
-            return json.loads(body)
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        raise SourceFetchError(f"Failed to post {url}: {exc}") from exc
+JsonPoster = Callable[[str, dict[str, Any], dict[str, str] | None, int], Any]
 
 
 def _today() -> str:
-    return date.today().isoformat()
+    return today()
 
 
 def _quote(value: str) -> str:
@@ -60,8 +23,7 @@ def _quote(value: str) -> str:
 
 
 def _record_id(prefix: str, value: str) -> str:
-    safe = "".join(ch.lower() if ch.isalnum() else "-" for ch in value)[:80].strip("-")
-    return f"{prefix}-{safe or 'record'}"
+    return record_id(prefix, value)
 
 
 class SecEdgarClient:
@@ -90,8 +52,9 @@ class SecEdgarClient:
             document = primary_documents[index]
             filing_url = f"https://www.sec.gov/Archives/edgar/data/{int(normalized)}/{accession_path}/{document}"
             records.append(
-                SourceRecord(
-                    id=_record_id("sec", f"{normalized}-{accession}"),
+                source_record(
+                    prefix="sec",
+                    value=f"{normalized}-{accession}",
                     title=f"{company} {form} filing",
                     url=filing_url,
                     source_type="SEC EDGAR filing",
@@ -110,8 +73,9 @@ class UsaSpendingClient:
     category = "procurement"
     evidence_level = "A"
 
-    def __init__(self, fetcher: JsonFetcher = fetch_json) -> None:
+    def __init__(self, fetcher: JsonFetcher = fetch_json, poster: JsonPoster = post_json) -> None:
         self.fetcher = fetcher
+        self.poster = poster
 
     def fetch(self, query: str, limit: int = 10) -> list[SourceRecord]:
         url = "https://api.usaspending.gov/api/v2/search/spending_by_award/"
@@ -123,15 +87,16 @@ class UsaSpendingClient:
             "sort": "Award Amount",
             "order": "desc",
         }
-        data = post_json(url, payload)
+        data = self.poster(url, payload, None, 20)
         results = data.get("results", [])[:limit]
         records = []
         for item in results:
             award_id = str(item.get("Award ID") or item.get("generated_unique_award_id") or item.get("id") or query)
             recipient = str(item.get("Recipient Name") or item.get("recipient_name") or "Unknown recipient")
             records.append(
-                SourceRecord(
-                    id=_record_id("proc", award_id),
+                source_record(
+                    prefix="proc",
+                    value=award_id,
                     title=f"USAspending award: {recipient}",
                     url="https://www.usaspending.gov/search",
                     source_type="government procurement database",
@@ -168,8 +133,9 @@ class PatentsViewClient:
             patent_id = str(item.get("patent_id", query))
             title = str(item.get("patent_title", "Untitled patent"))
             records.append(
-                SourceRecord(
-                    id=_record_id("patent", patent_id),
+                source_record(
+                    prefix="patent",
+                    value=patent_id,
                     title=f"Patent {patent_id}: {title}",
                     url=f"https://patents.google.com/patent/US{patent_id}",
                     source_type="patent database",
@@ -193,8 +159,9 @@ class PatentsViewClient:
                 patent_id = str(result.get("id", query)).replace("patent/", "")
                 title = re.sub(r"<[^>]+>", "", str(patent.get("title", "Untitled patent"))).strip()
                 records.append(
-                    SourceRecord(
-                        id=_record_id("patent-index", patent_id),
+                    source_record(
+                        prefix="patent-index",
+                        value=patent_id,
                         title=f"Patent search index: {title}",
                         url=f"https://patents.google.com/{result.get('id', '')}",
                         source_type="patent search index",
@@ -232,8 +199,9 @@ class TradeDataClient:
             item = dict(zip(headers, row))
             commodity = str(item.get("I_COMMODITY", hs_code))
             records.append(
-                SourceRecord(
-                    id=_record_id("trade", f"{commodity}-{item.get('time', 'latest')}"),
+                source_record(
+                    prefix="trade",
+                    value=f"{commodity}-{item.get('time', 'latest')}",
                     title=f"US Census trade data for HS {commodity}",
                     url=url,
                     source_type="official trade statistics",
@@ -258,8 +226,9 @@ class NewsSearchClient:
     def fetch(self, query: str, limit: int = 10, api_url: str | None = None, api_key_env: str | None = None) -> list[SourceRecord]:
         if not api_url:
             return [
-                SourceRecord(
-                    id=_record_id("news-query", query),
+                source_record(
+                    prefix="news-query",
+                    value=query,
                     title=f"News/API lead query: {query}",
                     url="",
                     source_type="news search query",
@@ -281,8 +250,9 @@ class NewsSearchClient:
         for item in items[:limit]:
             title = str(item.get("title") or item.get("name") or query)
             records.append(
-                SourceRecord(
-                    id=_record_id("news", title),
+                source_record(
+                    prefix="news",
+                    value=title,
                     title=title,
                     url=str(item.get("url", "")),
                     source_type="news/search API",
@@ -345,7 +315,3 @@ def source_plan(industry: str, region: str = "global", purpose: str = "research"
             },
         },
     }
-
-
-def records_to_json(records: list[SourceRecord]) -> str:
-    return json.dumps([asdict(record) for record in records], ensure_ascii=False, indent=2)

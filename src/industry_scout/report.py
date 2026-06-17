@@ -1,9 +1,20 @@
 from __future__ import annotations
 
+from copy import deepcopy
+from dataclasses import dataclass
+
 from .confidence import assess_report_confidence
 from .evidence import classify_evidence_usage, strongest_level
 from .models import CompanyCandidate, Evidence, IndustryLayer, IndustryReport, ValuationSnapshot
 from .valuation import calculate_peg, classify_valuation_temperature, estimate_pe_compression_downside, summarize_valuation
+
+
+@dataclass
+class ReportView:
+    report: IndustryReport
+    evidence_by_id: dict[str, Evidence]
+    layer_rows: str
+    company_rows: str
 
 
 def _md_list(items: list[str], empty: str = "待补充") -> str:
@@ -229,17 +240,23 @@ def _valuation_section(report: IndustryReport) -> str:
     )
 
 
-def generate_markdown_report(report: IndustryReport) -> str:
+def prepare_report_view(report: IndustryReport, *, mutate: bool = True) -> ReportView:
+    target = report if mutate else deepcopy(report)
     evidence_by_id = _evidence_lookup(report)
-    all_companies = report.key_companies + report.overlooked_companies
+    all_companies = target.key_companies + target.overlooked_companies
     for company in all_companies:
         linked = [evidence_by_id[item_id] for item_id in company.evidence_ids if item_id in evidence_by_id]
         if linked:
             company.evidence_strength_score = max(company.evidence_strength_score, float({"S": 5, "A": 5, "B": 3, "C": 3, "D": 1, "E": 0}[strongest_level(linked)]))
 
-    layer_rows = "\n".join(_format_layer_row(index, layer, evidence_by_id) for index, layer in enumerate(report.value_chain_layers, start=1))
-    company_rows = "\n".join(_format_company_row(company, evidence_by_id) for company in report.key_companies)
-    report.report_confidence, report.confidence_notes = assess_report_confidence(report)
+    layer_rows = "\n".join(_format_layer_row(index, layer, evidence_by_id) for index, layer in enumerate(target.value_chain_layers, start=1))
+    company_rows = "\n".join(_format_company_row(company, evidence_by_id) for company in target.key_companies)
+    target.report_confidence, target.confidence_notes = assess_report_confidence(target)
+    return ReportView(report=target, evidence_by_id=evidence_by_id, layer_rows=layer_rows, company_rows=company_rows)
+
+
+def render_markdown_report(view: ReportView) -> str:
+    report = view.report
 
     return f"""# 行业研究报告：{report.industry_name}
 
@@ -263,11 +280,11 @@ def generate_markdown_report(report: IndustryReport) -> str:
 
 | 层级 | 环节 | 作用 | 谁付钱 | 利润池 | 卡点强度 | 代表公司 | 证据等级 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-{layer_rows or "| 待补充 | 待补充 | 待补充 | 待补充 | 待补充 | 待补充 | 待补充 | 待验证 |"}
+{view.layer_rows or "| 待补充 | 待补充 | 待补充 | 待补充 | 待补充 | 待补充 | 待补充 | 待验证 |"}
 
 ## 5. 利润池与关键控制点
 
-{_profit_pool_notes(report.value_chain_layers, evidence_by_id)}
+{_profit_pool_notes(report.value_chain_layers, view.evidence_by_id)}
 
 ### 控制点发现链
 
@@ -277,11 +294,11 @@ def generate_markdown_report(report: IndustryReport) -> str:
 
 | 公司 | Ticker | 所在环节 | 公司类型 | 为什么关键 | 总分 | 证据等级 | 红旗 | 下一步验证 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-{company_rows or "| 待补充 | 待补充 | 待补充 | 待补充 | 待补充 | 0.00 | 待验证 | 待补充 | 待补充 |"}
+{view.company_rows or "| 待补充 | 待补充 | 待补充 | 待补充 | 待补充 | 0.00 | 待验证 | 待补充 | 待补充 |"}
 
 ## 7. 潜在被忽略公司/环节
 
-{_overlooked_notes(report.overlooked_companies, evidence_by_id)}
+{_overlooked_notes(report.overlooked_companies, view.evidence_by_id)}
 
 ## 8. 估值与 PE 解读
 
@@ -312,3 +329,7 @@ def generate_markdown_report(report: IndustryReport) -> str:
 
 {_followup_section(report)}
 """
+
+
+def generate_markdown_report(report: IndustryReport) -> str:
+    return render_markdown_report(prepare_report_view(report))

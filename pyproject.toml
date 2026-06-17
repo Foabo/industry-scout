@@ -9,7 +9,7 @@ description = "Agent Skill and CLI for structured industry scouting reports with
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{ name = "Industry Scout" }]
-dependencies = []
+dependencies = ["httpx>=0.28"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]

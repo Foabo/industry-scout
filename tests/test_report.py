@@ -1,5 +1,5 @@
-from industry_scout.models import Evidence, IndustryLayer, IndustryReport
-from industry_scout.report import generate_markdown_report
+from industry_scout.models import CompanyCandidate, Evidence, IndustryLayer, IndustryReport
+from industry_scout.report import generate_markdown_report, prepare_report_view, render_markdown_report
 
 
 def test_generate_markdown_report_contains_required_sections():
@@ -54,3 +54,53 @@ def test_generate_markdown_report_contains_required_sections():
         "## 13. 后续验证与监控任务",
     ]:
         assert section in markdown
+
+
+def test_report_view_can_render_without_mutating_source_report():
+    report = IndustryReport(
+        industry_name="Mutation Check",
+        scope="mock",
+        region="global",
+        time_horizon="12 months",
+        research_purpose="test",
+        one_sentence_thesis="Mock thesis.",
+        industry_definition="Mock definition.",
+        why_now="Mock now.",
+        value_chain_layers=[],
+        key_companies=[
+            CompanyCandidate(
+                name="Mock Co",
+                ticker="MCK",
+                exchange="NYSE",
+                country="US",
+                company_type="candidate",
+                industry_layer="mock",
+                why_it_matters="Mock reason.",
+                evidence_ids=["e1"],
+            )
+        ],
+        overlooked_companies=[],
+        catalysts=[],
+        risks=[],
+        disconfirming_evidence=[],
+        evidence_appendix=[
+            Evidence(
+                id="e1",
+                claim="Mock Co participates in mock industry.",
+                source_title="Mock filing",
+                source_url="https://example.com",
+                source_type="filing",
+                evidence_level="B",
+                as_of_date="2026-01-01",
+                supports_company=True,
+                supports_industry_layer=False,
+            )
+        ],
+        next_steps=[],
+    )
+
+    markdown = render_markdown_report(prepare_report_view(report, mutate=False))
+
+    assert "Mock Co" in markdown
+    assert report.key_companies[0].evidence_strength_score == 0
+    assert report.report_confidence == "unknown"

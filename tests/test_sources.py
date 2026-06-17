@@ -2,7 +2,7 @@ import json
 
 from industry_scout.intake import intake_source_records
 from industry_scout.models import SourceRecord
-from industry_scout.sources import PatentsViewClient, SecEdgarClient, SourceFetchError, source_plan
+from industry_scout.sources import PatentsViewClient, SecEdgarClient, SourceFetchError, UsaSpendingClient, source_plan
 
 
 def test_source_plan_prioritizes_high_grade_sources():
@@ -58,6 +58,27 @@ def test_patent_connector_fallback_is_c_level():
     records = PatentsViewClient(fetcher=fake_fetcher).fetch("cooling manifold", limit=1)
     assert records[0].evidence_level == "C"
     assert records[0].source_type == "patent search index"
+
+
+def test_procurement_connector_uses_injected_poster():
+    def fake_poster(url, payload, headers, timeout):
+        assert "usaspending" in url
+        assert payload["filters"]["keywords"] == ["cooling"]
+        return {
+            "results": [
+                {
+                    "Award ID": "AWD-1",
+                    "Recipient Name": "Cooling Vendor",
+                    "Start Date": "2026-01-01",
+                }
+            ]
+        }
+
+    records = UsaSpendingClient(poster=fake_poster).fetch("cooling", limit=1)
+
+    assert records[0].id == "proc-awd-1"
+    assert records[0].evidence_level == "A"
+    assert records[0].source_type == "government procurement database"
 
 
 def test_intake_routes_d_and_e_away_from_conclusions():

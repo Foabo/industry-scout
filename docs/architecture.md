@@ -185,6 +185,38 @@ rounds/round_001.json   # 每轮 review/confidence 摘要
 
 这些文件让研究可以跨会话、跨 Agent 继续。
 
+## 工作区边界
+
+仓库和运行状态必须分开。固定边界如下：
+
+- 临时研究输入：写入 `~/.industry-scout/runs/{run}/` 或 `/tmp`。
+- research state：写入 `~/.industry-scout/runs/`。
+- repo 根目录：只放源码、`docs/`、`references/`、`schemas/`、`examples/`、`tests/` 和项目配置。
+- `.learnings/`：不允许写入本 repo。
+
+原因很简单：研究输入、事件流、快照和 agent 自我改进记录都是运行态产物。如果它们落到项目根目录，会污染版本控制，也会让 Agent 误把一次研究的临时材料当成项目示例或默认输入。
+
+Agent 或脚本需要创建临时 input 时，应使用：
+
+```text
+~/.industry-scout/runs/{run}/input_seed.json
+/tmp/industry-scout-*.json
+```
+
+不应在 repo 根目录创建：
+
+```text
+*_input.json
+events.jsonl
+input_current.json
+state.json
+tasks.json
+latest_report.md
+next_actions.md
+rounds/
+.learnings/
+```
+
 ## 为什么不把一切写进工具
 
 工具应该避免写死行业判断。原因：
