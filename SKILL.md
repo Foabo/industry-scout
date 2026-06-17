@@ -20,22 +20,19 @@ description: 当用户想快速了解一个行业、拆解价值链、寻找关�
 
 如果行业、地域、目的或时间尺度会明显影响结论，先做 Scope Gate，向用户确认。
 
-## 工作流
+## 主工作流
 
-1. Scope Gate：确认行业、地域、目的、时间尺度。
-2. Industry Definition：定义行业边界，排除相邻但不同的市场。
-3. Value Chain Mapping：拆价值链，说明每层谁付钱、成本驱动和代表公司。
-4. Reverse Chain Mapping：从下游需求锚点出发，多跳上溯到系统、部件、器件、工艺、材料、认证或标准。
-5. Bottleneck Detection：寻找利润池、认证、标准、供给瓶颈、长验证周期和难替代环节；继续钻到“卡点中的卡点”。
-6. Company Discovery：寻找显性龙头、隐性冠军、卡点公司、标准/认证控制者、铲子公司、上市映射公司、关键非上市公司；标注 discovery_status。
-7. Source Plan：按 S/A/B/C 优先级查证，先查 EDGAR/公司公告、政府统计与采购、专利、海关/贸易、标准组织和公司披露。
-8. Evidence Intake：D 级新闻/社媒/招聘/GitHub 只能进线索池；E 级 AI 摘要和二手转载只能进验证队列。
-9. Evidence Grading：给每个 claim 标证据等级，避免把低质量线索写成结论。
-10. Company Scoring：按控制点、暴露纯度、证据强度、增长关联、催化剂、财务质量评分，并扣除红旗。
-11. Valuation Context：估值与 PE 解读。盈利公司尽量解释当前 PE、Forward PE、历史区间、行业中位数、同行差异、EPS 增速、估值扩张或压缩风险；PE 不适用时说明原因并选替代指标。
-12. Confidence Gate：给 claim、company、report 标置信度，说明研究是 exploratory、preliminary 还是 report-ready。
-13. Report Generation：生成固定结构的行业研究报告。
-14. Anti-Bias Review：先写风险，再写乐观情景；每个 thesis 必须有证伪条件。
+使用 `workflow` 命令组作为唯一多轮研究入口：
+
+```bash
+industry-scout workflow start INPUT.json
+industry-scout workflow gate RUN_DIR --strict
+industry-scout workflow brief RUN_DIR
+industry-scout workflow append RUN_DIR EVENTS.jsonl
+industry-scout workflow next RUN_DIR
+```
+
+`workflow start` 和 `workflow next` 都会返回 `gate`，并在不能结束时返回 `next_brief`。如果 `gate.can_finish=false`，继续执行 `next_brief` 指定的任务。
 
 ## 证据等级
 
@@ -53,23 +50,16 @@ description: 当用户想快速了解一个行业、拆解价值链、寻找关�
 - E 不能作为结论，只能进入“后续验证任务”。
 - 每个关键公司至少需要一条证据证明其处于该行业环节，并至少一条证据证明该环节关键。
 
-## 输出模板
+## References 路由
 
-使用 `report_template.md` 的章节结构。报告必须明确区分：
-
-- 事实
-- 公司声称
-- 第三方事实
-- OSINT 线索
-- 需要继续验证
-
-关键公司必须尽量给出：
-
-- 下游需求锚点；
-- 逆向供应链链路；
-- 控制点测试；
-- discovery_status；
-- 红旗或降级项。
+- 行业边界、价值链、利润池：`references/methodology.md`
+- 来源选择和查询：`references/source_playbook.md`
+- 公司评分：`references/company_scoring.md`
+- 估值与 PE：`references/valuation_methodology.md`
+- 控制点发现：`references/bottleneck_discovery.md`
+- 研究状态机：`references/research_state_machine.md`
+- Review：`references/review_checklist.md`
+- Confidence：`references/confidence_model.md`
 
 ## 可用 CLI
 
@@ -90,14 +80,10 @@ industry-scout vector-query "certified liquid cooling supplier" --store .industr
 industry-scout review examples/example_input.json
 industry-scout confidence examples/example_input.json
 industry-scout workflow start examples/example_input.json
-industry-scout workflow brief ~/.industry-scout/runs/industrial-inspection-drones
-industry-scout workflow next ~/.industry-scout/runs/industrial-inspection-drones --input ~/.industry-scout/runs/industrial-inspection-drones/input_round_002.json
 industry-scout workflow gate ~/.industry-scout/runs/industrial-inspection-drones --strict
-industry-scout research-start examples/example_input.json
-industry-scout research-run examples/example_input.json
-industry-scout research-status ~/.industry-scout/runs/industrial-inspection-drones
-industry-scout research-next ~/.industry-scout/runs/industrial-inspection-drones --input examples/example_input.json
-industry-scout task-update ~/.industry-scout/runs/industrial-inspection-drones vt-001 --status done --note "verified in 10-K"
+industry-scout workflow brief ~/.industry-scout/runs/industrial-inspection-drones
+industry-scout workflow append ~/.industry-scout/runs/industrial-inspection-drones EVENTS.jsonl
+industry-scout workflow next ~/.industry-scout/runs/industrial-inspection-drones
 ```
 
 联网可用时优先使用 `fetch edgar/procurement/patents/trade` 获取 S/A 级来源。`fetch news` 默认只产生 D 级线索记录，不能直接支持结论。
@@ -117,31 +103,13 @@ industry-scout task-update ~/.industry-scout/runs/industrial-inspection-drones v
 - 不要把亏损公司的 PE 写成有意义指标。
 - 不要把没有来源的 forward EPS 或行业 PE 当作事实。
 
-## 估值与 PE 解读
-
-需要详细估值方法时读取 `references/valuation_methodology.md`。基础公式：
-
-```text
-股价 = EPS × PE
-股价变化 ≈ EPS 变化 × PE 变化
-```
-
-PE 不是孤立的便宜/昂贵标签，必须结合利润增速、增长持续性、行业空间、利润质量、现金流质量、商业模式、竞争格局、利率环境、周期位置、公司历史估值区间、行业中位数和同行分布解释。
-
-## 控制点发现
-
-需要控制点发现方法时读取 `references/bottleneck_discovery.md`。核心要求：
-
-- 先找下游需求锚点，再找公司；
-- 至少做两跳逆向链；
-- OSINT 关系可以作为线索，但不能当作事实结论；
-- 发现状态分为 `known_leader / under_mapped / speculative / disqualified / unknown`；
-- reviewer 必须检查是否把普通龙头误判为控制点。
-
 ## 多轮研究状态
 
 需要多轮状态细节时读取 `references/research_state_machine.md`。不要把一次报告当成最终答案。每轮研究都应落盘：
 
+- `base_input.json`：初始输入；
+- `events.jsonl`：主数据，append-only 状态变更；
+- `input_current.json`：由事件流 materialize 的当前输入缓存；
 - `state.json`：研究状态、轮次、置信度；
 - `tasks.json`：结构化验证任务；
 - `next_actions.md`：给 AI agent/researcher 的下一步证据工作；
@@ -150,7 +118,7 @@ PE 不是孤立的便宜/昂贵标签，必须结合利润增速、增长持续�
 
 当关键验证任务仍然 open，报告最多是 `preliminary`。
 报告末尾的后续任务不是“报告没写完”，而是研究状态的一部分。必须区分结论前置条件、置信度提升项、持续监控项和估值补充项。
-CLI 不能替代 AI 自动完成证据判断。`research-run` 会运行到 open verification tasks 后暂停；作为 Agent Skill 使用时，Agent 必须继续执行 `next_actions.md`，更新证据和输入 JSON，再运行 `research-next`。不要把 `next_actions.md` 直接作为最终回复交给用户，除非遇到真实阻塞。
+CLI 不能替代 AI 自动完成证据判断。Agent 必须根据 `workflow brief` 查证并追加事件，再运行 `workflow next`。不要把 `next_actions.md` 直接作为最终回复交给用户，除非遇到真实阻塞。
 
 `exploratory` 或 `preliminary` 是继续研究信号。Agent 不能把“完成 1 轮公开资料研究”当作最终交付，除非用户明确只要求 quick scan、时间/轮次预算已经用完，或下一步任务需要付费、私有、不可访问来源。若仍有 high priority open task，最终回复必须说明“当前只是研究快照”，并继续执行任务或明确阻塞原因。
 
@@ -166,8 +134,8 @@ CLI 不能替代 AI 自动完成证据判断。`research-run` 会运行到 open 
 4. 运行 `industry-scout workflow gate RUN_DIR --strict`。如果通过，才能进入最终答复。
 5. 如果 gate 不通过，运行 `industry-scout workflow brief RUN_DIR`。
 6. 按 brief 的 `task`、`suggested_queries`、`acceptance_criteria` 查 S/A/B/C 来源，补 evidence、valuation、reverse_supply_chain 或降级无法验证的 claim。
-7. 把更新后的结构化输入写到 brief 的 `write_back_path`。
-8. 运行 brief 的 `next_command`，也就是 `industry-scout workflow next RUN_DIR --input UPDATED_INPUT.json`。
+7. 将结构化变更写成 JSONL 事件，通过 `industry-scout workflow append RUN_DIR EVENTS.jsonl` 追加。
+8. 运行 brief 的 `next_command`，也就是 `industry-scout workflow next RUN_DIR`。
 9. 重复 4-8，直到 gate 通过或出现真实阻塞。
 
 退出条件：

@@ -39,7 +39,7 @@ Skill 的价值在于触发和指导。工具的价值在于执行可重复的�
 - 数据模型：Evidence、Company、IndustryLayer、IndustryReport、ValuationSnapshot。
 - 证据等级规则：S/A/B/C/D/E 的使用边界。
 - 评分公式：公司控制点评分、证据强度、估值相关计算。
-- 状态落盘：`state.json`、`tasks.json`、`rounds/round_NNN.md`、`latest_report.md`。
+- 状态落盘：`base_input.json`、`events.jsonl`、`input_current.json`、`state.json`、`tasks.json`、`rounds/round_NNN.md`、`latest_report.md`。
 - Workflow gate：判断当前研究是否允许最终答复。
 - Agent brief：给下一轮研究生成明确任务、推荐来源、验收标准和写回路径。
 - Review 和 confidence：检查缺证据、低质量证据、反证、估值缺口和报告置信度。

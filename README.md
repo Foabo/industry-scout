@@ -62,8 +62,8 @@ industry-scout confidence examples/example_input.json
 industry-scout workflow start examples/example_input.json
 industry-scout workflow gate ~/.industry-scout/runs/industrial-inspection-drones --strict
 industry-scout workflow brief ~/.industry-scout/runs/industrial-inspection-drones
-industry-scout workflow next ~/.industry-scout/runs/industrial-inspection-drones --input ~/.industry-scout/runs/industrial-inspection-drones/input_round_002.json
-industry-scout task-update ~/.industry-scout/runs/industrial-inspection-drones vt-001 --status done --note "verified in filing"
+industry-scout workflow append ~/.industry-scout/runs/industrial-inspection-drones events_round_002.jsonl
+industry-scout workflow next ~/.industry-scout/runs/industrial-inspection-drones
 ```
 
 默认研究目录是 `~/.industry-scout/runs/{industry-name-slug}`。可以用环境变量 `INDUSTRY_SCOUT_HOME` 改默认根目录，也可以用 `--output` 指定单次 run 目录。
@@ -71,6 +71,9 @@ industry-scout task-update ~/.industry-scout/runs/industrial-inspection-drones v
 每轮会写入：
 
 ```text
+base_input.json
+events.jsonl
+input_current.json
 state.json
 tasks.json
 latest_report.md
@@ -79,7 +82,7 @@ rounds/round_001.md
 rounds/round_001.json
 ```
 
-推荐 Agent 使用 `workflow` 命令组。`workflow gate` 是收尾闸门：如果 `can_finish=false`，Agent 或研究者应运行 `workflow brief`，按返回的任务包补充 S/A/B/C 证据，更新输入 JSON，再运行 `workflow next`。旧的 `research-*` 命令保留兼容，但不再作为 Agent 主入口。
+`events.jsonl` 是主数据，采用 append-only 状态变更。`input_current.json` 是工具从 `base_input.json + events.jsonl` 自动生成的当前状态缓存。`workflow gate` 是收尾闸门：如果 `can_finish=false`，Agent 或研究者应运行 `workflow brief`，按返回的任务包补充 S/A/B/C 证据，追加 JSONL 事件，再运行 `workflow next`。
 
 `fetch news` 默认只生成 D 级线索。新闻、社媒、招聘和 AI 摘要必须先升级为 S/A/B/C 证据，才能进入正式结论。
 
@@ -153,13 +156,15 @@ PE 是市场愿意为 1 元利润支付多少价格。报告使用以下框架�
 
 ## Research Quality
 
-v0.3 增加：
+当前版本包含：
 
 - `references/research_protocol.md`：多角色研究流程。
 - `references/review_checklist.md`：最终审稿清单。
 - `references/confidence_model.md`：claim、company、report 置信度规则。
 - `references/bottleneck_discovery.md`：从下游需求锚点逆向发现供应链控制点。
 - `references/research_state_machine.md`：持久化多轮研究状态。
+- `events.jsonl`：append-only 研究状态变更主数据。
+- `workflow gate/brief/append/next`：事件流驱动的多轮研究控制。
 - `industry-scout review`：运行 review gate。
 - `industry-scout confidence`：输出报告和关键公司置信度。
 

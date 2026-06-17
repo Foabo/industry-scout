@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .confidence import assess_report_confidence
+from .events import append_events, materialize_input, read_json, task_update_events, write_json
 from .models import IndustryReport
 from .report import generate_markdown_report
 from .review import review_report
@@ -98,8 +99,19 @@ def load_report(path: Path) -> IndustryReport:
 
 
 def _write_json(path: Path, payload: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(path, payload)
+
+
+def base_input_path(run_dir: Path) -> Path:
+    return run_dir / "base_input.json"
+
+
+def events_path(run_dir: Path) -> Path:
+    return run_dir / "events.jsonl"
+
+
+def current_input_path(run_dir: Path) -> Path:
+    return run_dir / "input_current.json"
 
 
 def _task_id(index: int) -> str:
@@ -254,7 +266,7 @@ def render_next_actions_markdown(state: ResearchState, tasks: list[VerificationT
         "",
         "This file is for the AI agent or researcher. In an Agent Skill session, this is a continuation queue, not a final deliverable.",
         "",
-        "If the status is exploratory or preliminary, continue the loop: gather S/A/B/C evidence, update the input JSON, then run `industry-scout research-next RUN_DIR --input UPDATED_INPUT.json`.",
+        "If the status is exploratory or preliminary, continue the loop: gather S/A/B/C evidence, append state-change events to `events.jsonl`, then run `industry-scout workflow next RUN_DIR`.",
         "",
         "Stop only when the report is report-ready, remaining tasks are monitoring-only, or sources are unavailable/private/paid.",
         "",
@@ -375,7 +387,7 @@ def build_agent_brief(run_dir: Path) -> dict[str, Any]:
     candidates = _blocking_tasks(tasks) or _active_tasks(tasks)
     candidates = sorted(candidates, key=lambda item: (item.task_type != "conclusion_blocker", item.priority != "high", item.id))
     next_task = candidates[0] if candidates else None
-    write_back_path = run_dir / f"input_round_{state.current_round + 1:03d}.json"
+    append_path = events_path(run_dir)
 
     if next_task is None:
         return {
@@ -395,14 +407,16 @@ def build_agent_brief(run_dir: Path) -> dict[str, Any]:
         "required_source_levels": ["S", "A", "B", "C"],
         "suggested_queries": _suggested_queries(next_task, state.industry_name),
         "acceptance_criteria": [
-            "Add or update Evidence records with source_url, source_type, evidence_level, and as_of_date.",
-            "Update linked company, layer, valuation, or claim fields in the input JSON.",
+            "Append only state-change events to events.jsonl; do not rewrite full input JSON.",
+            "Use evidence.add with complete source_url, source_title, source_type, evidence_level, and as_of_date.",
+            "Use company.update, layer.update, valuation.update, report.update, claim.downgrade, or task.update for other changes.",
             "Mark D/E material as lead or verification queue only; do not use it as a conclusion.",
-            "Run industry-scout workflow next with the updated input JSON.",
+            "Run industry-scout workflow next after appending events.",
             "Run industry-scout workflow gate before final response.",
         ],
-        "write_back_path": str(write_back_path),
-        "next_command": f"industry-scout workflow next {run_dir} --input {write_back_path}",
+        "append_path": str(append_path),
+        "append_command": f"industry-scout workflow append {run_dir} EVENTS.jsonl",
+        "next_command": f"industry-scout workflow next {run_dir}",
     }
 
 
@@ -471,14 +485,93 @@ def create_round(run_dir: Path, input_path: Path) -> ResearchState:
     return state
 
 
-def run_until_blocked(run_dir: Path, input_path: Path, max_rounds: int = 3) -> ResearchState:
-    state = create_round(run_dir, input_path)
-    for _ in range(max_rounds - 1):
-        open_tasks = [task for task in load_tasks(run_dir) if task.status == "open"]
-        if open_tasks:
-            break
-        state = create_round(run_dir, input_path)
-    return state
+def start_workflow(run_dir: Path, input_path: Path) -> ResearchState:
+    run_dir.mkdir(parents=True, exist_ok=True)
+    if (run_dir / "state.json").exists():
+        raise ValueError(f"Workflow run already exists: {run_dir}")
+    _write_json(base_input_path(run_dir), read_json(input_path))
+    events_path(run_dir).write_text("", encoding="utf-8")
+    materialize_workflow_input(run_dir)
+    return _create_workflow_round(run_dir)
+
+
+def append_workflow_events(run_dir: Path, event_file: Path) -> int:
+    if not base_input_path(run_dir).exists():
+        raise ValueError(f"Workflow run is missing base_input.json: {run_dir}")
+    return append_events(run_dir, event_file)
+
+
+def materialize_workflow_input(run_dir: Path) -> Path:
+    data = materialize_input(base_input_path(run_dir), events_path(run_dir))
+    _write_json(current_input_path(run_dir), data)
+    return current_input_path(run_dir)
+
+
+def advance_workflow(run_dir: Path) -> ResearchState:
+    materialize_workflow_input(run_dir)
+    return _create_workflow_round(run_dir)
+
+
+def workflow_payload(run_dir: Path) -> dict[str, Any]:
+    state = load_state(run_dir)
+    gate = evaluate_gate(run_dir)
+    payload: dict[str, Any] = {
+        "run_dir": str(run_dir),
+        "current_round": state.current_round,
+        "status": state.status,
+        "report_confidence": state.report_confidence,
+        "base_input": str(base_input_path(run_dir)),
+        "events": str(events_path(run_dir)),
+        "input_current": str(current_input_path(run_dir)),
+        "latest_report": str(run_dir / "latest_report.md"),
+        "tasks": str(run_dir / "tasks.json"),
+        "next_actions": str(run_dir / "next_actions.md"),
+        "gate": gate,
+    }
+    if not gate["can_finish"]:
+        payload["next_brief"] = build_agent_brief(run_dir)
+    return payload
+
+
+def _create_workflow_round(run_dir: Path) -> ResearchState:
+    state = create_round(run_dir, current_input_path(run_dir))
+    _apply_task_update_events(run_dir)
+    _refresh_state_after_task_updates(run_dir)
+    return load_state(run_dir)
+
+
+def _apply_task_update_events(run_dir: Path) -> None:
+    updates = task_update_events(events_path(run_dir))
+    if not updates:
+        return
+    tasks = load_tasks(run_dir)
+    task_by_id = {task.id: task for task in tasks}
+    for update in updates:
+        task_id = str(update["id"])
+        if task_id not in task_by_id:
+            raise ValueError(f"Task not found for task.update event: {task_id}")
+        task = task_by_id[task_id]
+        if update.get("status"):
+            task.status = str(update["status"])
+        if update.get("note"):
+            note = str(update["note"])
+            if note not in task.notes:
+                task.notes.append(note)
+        for note in update.get("notes", []):
+            note_text = str(note)
+            if note_text not in task.notes:
+                task.notes.append(note_text)
+    _write_json(run_dir / "tasks.json", [asdict(task) for task in tasks])
+    state = load_state(run_dir)
+    (run_dir / "next_actions.md").write_text(render_next_actions_markdown(state, tasks), encoding="utf-8")
+
+
+def _refresh_state_after_task_updates(run_dir: Path) -> None:
+    state = load_state(run_dir)
+    active_tasks = _active_tasks(load_tasks(run_dir))
+    state.status = "report-ready" if state.report_confidence == "report-ready" and not active_tasks else state.report_confidence
+    state.updated_at = _now()
+    _write_json(run_dir / "state.json", asdict(state))
 
 
 def load_state(run_dir: Path) -> ResearchState:
@@ -490,15 +583,3 @@ def load_tasks(run_dir: Path) -> list[VerificationTask]:
     if not path.exists():
         return []
     return [VerificationTask.from_dict(item) for item in json.loads(path.read_text(encoding="utf-8"))]
-
-
-def update_task(run_dir: Path, task_id: str, status: str, note: str = "") -> VerificationTask:
-    tasks = load_tasks(run_dir)
-    for task in tasks:
-        if task.id == task_id:
-            task.status = status
-            if note:
-                task.notes.append(note)
-            _write_json(run_dir / "tasks.json", [asdict(item) for item in tasks])
-            return task
-    raise ValueError(f"Task not found: {task_id}")

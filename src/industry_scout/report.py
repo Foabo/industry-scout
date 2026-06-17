@@ -35,7 +35,7 @@ def _followup_impact(task_type: str) -> str:
 
 def _followup_section(report: IndustryReport) -> str:
     if not report.next_steps:
-        return "本轮没有额外后续任务。若后续出现新证据，应开启新一轮 research-next。"
+        return "本轮没有额外后续任务。若后续出现新证据，应追加 events.jsonl 并运行 workflow next。"
 
     rows = [
         "| 类型 | 任务 | 对当前结论的影响 |",

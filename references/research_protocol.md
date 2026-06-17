@@ -22,7 +22,7 @@
 2. 优先处理 high priority tasks。
 3. 用 S/A/B/C 来源补证据；D/E 只能作为线索。
 4. 更新 input JSON，而不是只在对话里解释。
-5. 运行 `research-next` 生成下一轮快照。
+5. 追加 JSONL 状态变更事件，运行 `workflow next` 生成下一轮快照。
 6. 重复直到 report-ready、只剩监控项，或遇到真实阻塞。
 
 如果无法继续，必须写明阻塞原因、缺失来源和受影响的 claim。

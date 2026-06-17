@@ -2,13 +2,14 @@ import json
 
 from industry_scout.research_loop import (
     build_agent_brief,
-    create_round,
+    advance_workflow,
+    append_workflow_events,
     default_run_dir,
     evaluate_gate,
     load_state,
     load_tasks,
-    run_until_blocked,
-    update_task,
+    start_workflow,
+    workflow_payload,
 )
 
 
@@ -65,9 +66,12 @@ def test_research_loop_persists_round_and_tasks(tmp_path):
         encoding="utf-8",
     )
     run_dir = tmp_path / "run"
-    state = create_round(run_dir, input_path)
+    state = start_workflow(run_dir, input_path)
     assert state.current_round == 1
     assert (run_dir / "state.json").exists()
+    assert (run_dir / "base_input.json").exists()
+    assert (run_dir / "events.jsonl").exists()
+    assert (run_dir / "input_current.json").exists()
     assert (run_dir / "rounds" / "round_001.md").exists()
     assert "## 14. 结构化验证任务" in (run_dir / "rounds" / "round_001.md").read_text(encoding="utf-8")
     assert (run_dir / "next_actions.md").exists()
@@ -76,11 +80,14 @@ def test_research_loop_persists_round_and_tasks(tmp_path):
     tasks = load_tasks(run_dir)
     assert tasks
 
-    updated = update_task(run_dir, tasks[0].id, "done", note="verified")
-    assert updated.status == "done"
-    assert "verified" in updated.notes
+    event_file = tmp_path / "events.jsonl"
+    event_file.write_text(
+        json.dumps({"type": "task.update", "payload": {"id": tasks[0].id, "status": "done", "note": "verified"}}) + "\n",
+        encoding="utf-8",
+    )
+    assert append_workflow_events(run_dir, event_file) == 1
 
-    second_state = create_round(run_dir, input_path)
+    second_state = advance_workflow(run_dir)
     assert second_state.current_round == 2
     assert load_state(run_dir).rounds == ["round_001", "round_002"]
     assert load_tasks(run_dir)[0].status == "done"
@@ -92,12 +99,12 @@ def test_default_run_dir_uses_fixed_home(monkeypatch, tmp_path):
     assert default_run_dir("AI Data Center Liquid Cooling") == tmp_path / "home" / "runs" / "ai-data-center-liquid-cooling"
 
 
-def test_run_until_blocked_stops_with_open_tasks(tmp_path):
+def test_workflow_event_materialization_updates_current_input(tmp_path):
     input_path = tmp_path / "input.json"
     input_path.write_text(
         json.dumps(
             {
-                "industry_name": "Blocked Industry",
+                "industry_name": "Event Industry",
                 "scope": "mock",
                 "region": "global",
                 "time_horizon": "12 months",
@@ -106,20 +113,75 @@ def test_run_until_blocked_stops_with_open_tasks(tmp_path):
                 "industry_definition": "Mock definition.",
                 "why_now": "Mock now.",
                 "value_chain_layers": [],
-                "key_companies": [],
+                "key_companies": [
+                    {
+                        "name": "Event Co",
+                        "ticker": "EVT",
+                        "exchange": "NYSE",
+                        "country": "US",
+                        "company_type": "candidate",
+                        "industry_layer": "mock layer",
+                        "why_it_matters": "Initial claim.",
+                        "evidence_ids": [],
+                    }
+                ],
                 "overlooked_companies": [],
                 "catalysts": [],
                 "risks": [],
                 "disconfirming_evidence": [],
                 "evidence_appendix": [],
-                "next_steps": ["Verify one core claim."],
+                "next_steps": [],
             }
         ),
         encoding="utf-8",
     )
-    state = run_until_blocked(tmp_path / "run", input_path, max_rounds=5)
-    assert state.current_round == 1
-    assert load_tasks(tmp_path / "run")[0].status == "open"
+    run_dir = tmp_path / "run"
+    start_workflow(run_dir, input_path)
+    event_file = tmp_path / "events.jsonl"
+    event_file.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "evidence.add",
+                        "payload": {
+                            "id": "ev-new",
+                            "claim": "Event Co participates in the event industry.",
+                            "source_title": "Event Co filing",
+                            "source_url": "https://example.com/event",
+                            "source_type": "filing",
+                            "evidence_level": "B",
+                            "as_of_date": "2026-01-01",
+                            "supports_company": True,
+                            "supports_industry_layer": False,
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "company.update",
+                        "payload": {
+                            "name": "Event Co",
+                            "fields": {
+                                "demand_anchor": "Verified demand.",
+                                "reverse_supply_chain": ["demand", "layer", "Event Co"],
+                                "evidence_ids": ["ev-new"],
+                            },
+                        },
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    append_workflow_events(run_dir, event_file)
+    advance_workflow(run_dir)
+
+    current = json.loads((run_dir / "input_current.json").read_text(encoding="utf-8"))
+    assert current["evidence_appendix"][0]["id"] == "ev-new"
+    assert current["key_companies"][0]["demand_anchor"] == "Verified demand."
+    assert current["key_companies"][0]["evidence_ids"] == ["ev-new"]
 
 
 def test_workflow_gate_blocks_conclusion_tasks(tmp_path):
@@ -148,7 +210,7 @@ def test_workflow_gate_blocks_conclusion_tasks(tmp_path):
         encoding="utf-8",
     )
     run_dir = tmp_path / "run"
-    create_round(run_dir, input_path)
+    start_workflow(run_dir, input_path)
 
     gate = evaluate_gate(run_dir)
 
@@ -184,12 +246,48 @@ def test_workflow_brief_returns_next_agent_package(tmp_path):
         encoding="utf-8",
     )
     run_dir = tmp_path / "run"
-    create_round(run_dir, input_path)
+    start_workflow(run_dir, input_path)
 
     brief = build_agent_brief(run_dir)
 
     assert brief["action"] == "gather_or_grade_evidence"
     assert brief["task"]["task_type"] == "conclusion_blocker"
     assert brief["required_source_levels"] == ["S", "A", "B", "C"]
-    assert brief["write_back_path"].endswith("input_round_002.json")
-    assert "workflow next" in brief["next_command"]
+    assert brief["append_path"].endswith("events.jsonl")
+    assert "workflow append" in brief["append_command"]
+    assert brief["next_command"].endswith(f"workflow next {run_dir}")
+
+
+def test_workflow_payload_includes_gate_and_next_brief(tmp_path):
+    input_path = tmp_path / "input.json"
+    input_path.write_text(
+        json.dumps(
+            {
+                "industry_name": "Payload Industry",
+                "scope": "mock",
+                "region": "global",
+                "time_horizon": "12 months",
+                "research_purpose": "test",
+                "one_sentence_thesis": "Mock thesis.",
+                "industry_definition": "Mock definition.",
+                "why_now": "Mock now.",
+                "value_chain_layers": [],
+                "key_companies": [],
+                "overlooked_companies": [],
+                "catalysts": [],
+                "risks": [],
+                "disconfirming_evidence": [],
+                "evidence_appendix": [],
+                "next_steps": ["验证核心客户。"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    run_dir = tmp_path / "run"
+    start_workflow(run_dir, input_path)
+
+    payload = workflow_payload(run_dir)
+
+    assert payload["gate"]["can_finish"] is False
+    assert payload["next_brief"]["task"]["task_type"] == "conclusion_blocker"
+    assert payload["events"].endswith("events.jsonl")

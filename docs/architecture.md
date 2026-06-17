@@ -29,6 +29,7 @@ industry-scout/
     valuation.py              # PE 和估值函数
     review.py                 # 研究质量检查
     confidence.py             # 置信度评估
+    events.py                 # append-only 事件流和 materializer
     research_loop.py          # workflow、gate、brief、round snapshot
     report.py                 # Markdown 报告生成
     sources.py                # 免费公开来源连接器
@@ -74,10 +75,9 @@ CLI 是工作流控制层。它回答：
 industry-scout workflow start INPUT.json
 industry-scout workflow gate RUN_DIR --strict
 industry-scout workflow brief RUN_DIR
-industry-scout workflow next RUN_DIR --input UPDATED_INPUT.json
+industry-scout workflow append RUN_DIR EVENTS.jsonl
+industry-scout workflow next RUN_DIR
 ```
-
-旧命令 `research-start`、`research-run`、`research-next` 保留兼容，但 Agent 主路径应使用 `workflow` 命令组。
 
 ### AI Agent
 
@@ -101,9 +101,10 @@ AI 必须把判断写回结构化输入，不能只在聊天中解释。
 2. Tool: workflow start
 3. Tool: workflow gate
 4. 如果 can_finish=false，Tool: workflow brief
-5. Agent 按 brief 查证、判断、更新 INPUT.json
-6. Tool: workflow next
-7. 回到 workflow gate
+5. Agent 按 brief 查证、判断、生成 JSONL 事件
+6. Tool: workflow append
+7. Tool: workflow next
+8. 回到 workflow gate
 ```
 
 `workflow gate` 是收尾闸门。它返回：
@@ -129,8 +130,9 @@ AI 必须把判断写回结构化输入，不能只在聊天中解释。
   "required_source_levels": ["S", "A", "B", "C"],
   "suggested_queries": [],
   "acceptance_criteria": [],
-  "write_back_path": ".../input_round_002.json",
-  "next_command": "industry-scout workflow next ..."
+  "append_path": ".../events.jsonl",
+  "append_command": "industry-scout workflow append RUN_DIR EVENTS.jsonl",
+  "next_command": "industry-scout workflow next RUN_DIR"
 }
 ```
 
@@ -157,6 +159,9 @@ AI 必须把判断写回结构化输入，不能只在聊天中解释。
 
 ```text
 state.json              # 研究状态、轮次、置信度
+base_input.json         # 初始输入
+events.jsonl            # append-only 主数据
+input_current.json      # materialized 当前输入缓存
 tasks.json              # 结构化验证任务
 latest_report.md        # 最新报告快照
 next_actions.md         # 人类可读下一步任务
@@ -193,7 +198,7 @@ Skill 的内容会进入上下文窗口，长方法论会挤占研究材料空�
 当前版本已经有 gate 和 brief，但仍有改进空间：
 
 - `workflow brief` 只生成执行包，不自动抓取所有来源。
-- Agent 需要手动把新证据写回输入 JSON。
+- Agent 需要生成结构化 JSONL 事件。
 - 部分 source connector 只是第一版公共 API 接入。
 - 文档仍偏多，后续应把 Skill 保持更薄，把详细方法论移动到 `docs/` 或 references。
 - 没有严格的输入 patch 机制，更新 JSON 仍依赖 Agent 编辑能力。

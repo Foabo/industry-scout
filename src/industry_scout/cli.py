@@ -12,14 +12,13 @@ from .models import IndustryReport
 from .report import generate_markdown_report
 from .review import review_report
 from .research_loop import (
-    build_agent_brief,
-    create_round,
+    advance_workflow,
+    append_workflow_events,
     default_run_dir,
     evaluate_gate,
-    load_state,
-    load_tasks,
-    run_until_blocked,
-    update_task,
+    materialize_workflow_input,
+    start_workflow,
+    workflow_payload,
 )
 from .scoring import rank_companies
 from .search_queries import generate_queries
@@ -154,97 +153,38 @@ def cmd_confidence(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_research_start(args: argparse.Namespace) -> int:
-    report = IndustryReport.from_dict(_load_json(Path(args.input)))
-    run_dir = Path(args.output).expanduser() if args.output else default_run_dir(report.industry_name)
-    state = create_round(run_dir, Path(args.input))
-    print(f"Started research run: {run_dir}")
-    print(f"Round: {state.current_round} | status: {state.status} | confidence: {state.report_confidence}")
-    print(f"Latest report: {run_dir / 'latest_report.md'}")
-    print(f"Tasks: {run_dir / 'tasks.json'}")
-    print(f"Next actions: {run_dir / 'next_actions.md'}")
-    open_tasks = [task for task in load_tasks(run_dir) if task.status == "open"]
-    if open_tasks:
-        print("Snapshot only: open verification tasks require AI/researcher evidence work before this can be treated as completed research.")
-    return 0
-
-
-def cmd_research_next(args: argparse.Namespace) -> int:
-    run_dir = Path(args.run_dir)
-    state = load_state(run_dir)
-    input_path = Path(args.input or state.input_path)
-    new_state = create_round(run_dir, input_path)
-    print(f"Created round {new_state.current_round}: {run_dir / 'rounds' / f'round_{new_state.current_round:03d}.md'}")
-    print(f"status: {new_state.status} | confidence: {new_state.report_confidence}")
-    print(f"Next actions: {run_dir / 'next_actions.md'}")
-    return 0
-
-
-def cmd_research_run(args: argparse.Namespace) -> int:
-    report = IndustryReport.from_dict(_load_json(Path(args.input)))
-    run_dir = Path(args.output).expanduser() if args.output else default_run_dir(report.industry_name)
-    state = run_until_blocked(run_dir, Path(args.input), max_rounds=args.max_rounds)
-    open_tasks = [task for task in load_tasks(run_dir) if task.status == "open"]
-    print(f"Research run: {run_dir}")
-    print(f"Round snapshots written: {state.current_round} | status: {state.status} | confidence: {state.report_confidence}")
-    print(f"Latest report: {run_dir / 'latest_report.md'}")
-    print(f"Next actions: {run_dir / 'next_actions.md'}")
-    if open_tasks:
-        print(f"Continuation required: {len(open_tasks)} open verification tasks remain. Complete next_actions.md, update the input JSON, then run research-next.")
-    return 0
-
-
-def cmd_research_status(args: argparse.Namespace) -> int:
-    run_dir = Path(args.run_dir)
-    state = load_state(run_dir)
-    tasks = load_tasks(run_dir)
-    open_tasks = [task for task in tasks if task.status == "open"]
-    payload = {
-        "project_id": state.project_id,
-        "industry_name": state.industry_name,
-        "status": state.status,
-        "current_round": state.current_round,
-        "report_confidence": state.report_confidence,
-        "rounds": state.rounds,
-        "task_count": len(tasks),
-        "open_task_count": len(open_tasks),
-        "high_priority_open_tasks": [task.id for task in open_tasks if task.priority == "high"],
-    }
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return 0
-
-
 def cmd_workflow_start(args: argparse.Namespace) -> int:
     report = IndustryReport.from_dict(_load_json(Path(args.input)))
     run_dir = Path(args.output).expanduser() if args.output else default_run_dir(report.industry_name)
-    state = create_round(run_dir, Path(args.input))
-    payload = {
-        "run_dir": str(run_dir),
-        "current_round": state.current_round,
-        "status": state.status,
-        "report_confidence": state.report_confidence,
-        "latest_report": str(run_dir / "latest_report.md"),
-        "tasks": str(run_dir / "tasks.json"),
-        "next_actions": str(run_dir / "next_actions.md"),
-        "gate": evaluate_gate(run_dir),
-    }
-    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    start_workflow(run_dir, Path(args.input))
+    print(json.dumps(workflow_payload(run_dir), ensure_ascii=False, indent=2))
     return 0
 
 
 def cmd_workflow_next(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir).expanduser()
-    state = load_state(run_dir)
-    input_path = Path(args.input or state.input_path).expanduser()
-    new_state = create_round(run_dir, input_path)
+    advance_workflow(run_dir)
+    print(json.dumps(workflow_payload(run_dir), ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_workflow_append(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir).expanduser()
+    count = append_workflow_events(run_dir, Path(args.events).expanduser())
     payload = {
         "run_dir": str(run_dir),
-        "current_round": new_state.current_round,
-        "status": new_state.status,
-        "report_confidence": new_state.report_confidence,
-        "round_report": str(run_dir / "rounds" / f"round_{new_state.current_round:03d}.md"),
-        "gate": evaluate_gate(run_dir),
+        "events_appended": count,
+        "events": str(run_dir / "events.jsonl"),
+        "next_command": f"industry-scout workflow next {run_dir}",
     }
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
+    return 0
+
+
+def cmd_workflow_materialize(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir).expanduser()
+    path = materialize_workflow_input(run_dir)
+    payload = {"run_dir": str(run_dir), "input_current": str(path)}
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0
 
@@ -258,14 +198,12 @@ def cmd_workflow_gate(args: argparse.Namespace) -> int:
 
 
 def cmd_workflow_brief(args: argparse.Namespace) -> int:
-    payload = build_agent_brief(Path(args.run_dir).expanduser())
+    payload = workflow_payload(Path(args.run_dir).expanduser()).get("next_brief") or {
+        "run_dir": str(Path(args.run_dir).expanduser()),
+        "task": None,
+        "instruction": "No active verification task remains. Run workflow gate before final response.",
+    }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
-    return 0
-
-
-def cmd_task_update(args: argparse.Namespace) -> int:
-    task = update_task(Path(args.run_dir), args.task_id, args.status, note=args.note or "")
-    print(json.dumps(task.__dict__, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -333,26 +271,6 @@ def build_parser() -> argparse.ArgumentParser:
     confidence_parser.add_argument("input")
     confidence_parser.set_defaults(func=cmd_confidence)
 
-    research_start_parser = subparsers.add_parser("research-start", help="Start a persistent multi-round research run.")
-    research_start_parser.add_argument("input")
-    research_start_parser.add_argument("--output", "-o")
-    research_start_parser.set_defaults(func=cmd_research_start)
-
-    research_run_parser = subparsers.add_parser("research-run", help="Run research rounds until evidence work is required.")
-    research_run_parser.add_argument("input")
-    research_run_parser.add_argument("--output", "-o")
-    research_run_parser.add_argument("--max-rounds", type=int, default=3)
-    research_run_parser.set_defaults(func=cmd_research_run)
-
-    research_next_parser = subparsers.add_parser("research-next", help="Create the next persisted research round.")
-    research_next_parser.add_argument("run_dir")
-    research_next_parser.add_argument("--input", help="Updated report JSON. Defaults to the prior input path.")
-    research_next_parser.set_defaults(func=cmd_research_next)
-
-    research_status_parser = subparsers.add_parser("research-status", help="Show persistent research run status.")
-    research_status_parser.add_argument("run_dir")
-    research_status_parser.set_defaults(func=cmd_research_status)
-
     workflow_parser = subparsers.add_parser("workflow", help="Persistent Agent workflow with gate and execution brief.")
     workflow_subparsers = workflow_parser.add_subparsers(dest="workflow_command", required=True)
 
@@ -361,10 +279,18 @@ def build_parser() -> argparse.ArgumentParser:
     workflow_start_parser.add_argument("--output", "-o")
     workflow_start_parser.set_defaults(func=cmd_workflow_start)
 
-    workflow_next_parser = workflow_subparsers.add_parser("next", help="Create the next workflow snapshot from updated input.")
+    workflow_next_parser = workflow_subparsers.add_parser("next", help="Materialize events and create the next workflow snapshot.")
     workflow_next_parser.add_argument("run_dir")
-    workflow_next_parser.add_argument("--input", help="Updated report JSON. Defaults to the prior input path.")
     workflow_next_parser.set_defaults(func=cmd_workflow_next)
+
+    workflow_append_parser = workflow_subparsers.add_parser("append", help="Validate and append JSONL state-change events.")
+    workflow_append_parser.add_argument("run_dir")
+    workflow_append_parser.add_argument("events")
+    workflow_append_parser.set_defaults(func=cmd_workflow_append)
+
+    workflow_materialize_parser = workflow_subparsers.add_parser("materialize", help="Materialize input_current.json from base_input.json and events.jsonl.")
+    workflow_materialize_parser.add_argument("run_dir")
+    workflow_materialize_parser.set_defaults(func=cmd_workflow_materialize)
 
     workflow_gate_parser = workflow_subparsers.add_parser("gate", help="Return whether the workflow can produce a final answer.")
     workflow_gate_parser.add_argument("run_dir")
@@ -374,13 +300,6 @@ def build_parser() -> argparse.ArgumentParser:
     workflow_brief_parser = workflow_subparsers.add_parser("brief", help="Return the next Agent execution package.")
     workflow_brief_parser.add_argument("run_dir")
     workflow_brief_parser.set_defaults(func=cmd_workflow_brief)
-
-    task_update_parser = subparsers.add_parser("task-update", help="Update a verification task status.")
-    task_update_parser.add_argument("run_dir")
-    task_update_parser.add_argument("task_id")
-    task_update_parser.add_argument("--status", required=True, choices=["open", "in_progress", "blocked", "done", "dropped"])
-    task_update_parser.add_argument("--note")
-    task_update_parser.set_defaults(func=cmd_task_update)
 
     return parser
 
