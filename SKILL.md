@@ -49,6 +49,8 @@ industry-scout workflow next RUN_DIR
 - D 只能作为 OSINT 线索，必须标记“待验证”。
 - E 不能作为结论，只能进入“后续验证任务”。
 - 每个关键公司至少需要一条证据证明其处于该行业环节，并至少一条证据证明该环节关键。
+- Evidence 必须尽量填写 `claim_type`：`company_existence`、`industry_participation`、`layer_criticality`、`revenue_exposure`、`customer_qualification`。
+- `company_existence` 不能支撑核心结论；report-ready 主要依赖后四类证据。
 
 ## References 路由
 
@@ -151,6 +153,7 @@ CLI 不能替代 AI 自动完成证据判断。Agent 必须根据 `workflow brie
 - 如果仍有 high priority open task，不得说“研究完成”；只能说“第 N 轮快照已生成，正在/需要继续验证”。
 - 最终答复前必须运行 `industry-scout workflow gate RUN_DIR --strict`。
 - `gate.can_finish=false` 时不得输出最终报告，只能继续执行 `workflow brief` 或说明具体阻塞。
+- `gate.can_finish_snapshot=true` 只表示可以输出阶段性快照；`gate.can_finish_final=true` 才表示完整研究可收尾。
 - 只有 `gate.can_finish=true` 或明确阻塞时，才可以结束本次研究。
 
 最终回复必须说明：

@@ -139,6 +139,16 @@ industry-scout report examples/example_input.json --output report.md
 
 S/A/B/C 可以进入报告正文。D 只能作为待验证 OSINT 线索。E 不能作为结论，只能进入后续验证任务。
 
+证据还应尽量标注 `claim_type`：
+
+- `company_existence`：只能证明公司存在或有公开披露主体，不能支撑行业暴露结论。
+- `industry_participation`：证明公司确实参与该行业环节。
+- `layer_criticality`：证明该环节是利润池、瓶颈、认证或控制点。
+- `revenue_exposure`：证明收入、订单、出货、产能或经营暴露。
+- `customer_qualification`：证明客户导入、design-win、qualification、认证或供应关系。
+
+报告置信度主要依赖后四类证据。SEC filing index、上市状态、普通公司介绍等 `company_existence` 证据不能单独抬高核心结论置信度。
+
 ## Valuation and PE Interpretation
 
 PE 是市场愿意为 1 元利润支付多少价格。报告使用以下框架解释估值：

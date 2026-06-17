@@ -4,6 +4,7 @@ from industry_scout.research_loop import (
     build_agent_brief,
     advance_workflow,
     append_workflow_events,
+    classify_followup_task_type,
     default_run_dir,
     evaluate_gate,
     load_state,
@@ -291,3 +292,48 @@ def test_workflow_payload_includes_gate_and_next_brief(tmp_path):
     assert payload["gate"]["can_finish"] is False
     assert payload["next_brief"]["task"]["task_type"] == "conclusion_blocker"
     assert payload["events"].endswith("events.jsonl")
+
+
+def test_english_revenue_and_design_win_tasks_are_blockers():
+    assert classify_followup_task_type("Verify CPO-specific revenue exposure and design-win evidence.") == "conclusion_blocker"
+    assert classify_followup_task_type("Check customer qualification and production ramp.") == "conclusion_blocker"
+
+
+def test_gate_does_not_block_final_on_valuation_gap_only(tmp_path):
+    input_path = tmp_path / "input.json"
+    input_path.write_text(
+        json.dumps(
+            {
+                "industry_name": "Valuation Gap Industry",
+                "scope": "mock",
+                "region": "global",
+                "time_horizon": "12 months",
+                "research_purpose": "test",
+                "one_sentence_thesis": "Mock thesis.",
+                "industry_definition": "Mock definition.",
+                "why_now": "Mock now.",
+                "value_chain_layers": [],
+                "key_companies": [],
+                "overlooked_companies": [],
+                "catalysts": [],
+                "risks": [],
+                "disconfirming_evidence": [],
+                "evidence_appendix": [],
+                "next_steps": ["补充 PE 和 EPS 估值数据。"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    run_dir = tmp_path / "run"
+    start_workflow(run_dir, input_path)
+    state = load_state(run_dir)
+    state.status = "report-ready"
+    state.report_confidence = "report-ready"
+    (run_dir / "state.json").write_text(json.dumps(state.__dict__, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    gate = evaluate_gate(run_dir)
+
+    assert gate["can_finish_final"] is True
+    assert gate["can_finish_snapshot"] is True
+    assert gate["blocking_task_count"] == 0
+    assert gate["non_blocking_open_tasks"][0]["task_type"] == "valuation_gap"

@@ -122,10 +122,37 @@ def classify_followup_task_type(text: str) -> str:
     normalized = text.lower()
     if any(token in normalized for token in ["q2", "q3", "跟踪", "monitor", "发布后"]):
         return "monitoring"
-    if any(token in normalized for token in ["pe", "估值", "forward", "eps", "ev/", "市盈率"]):
-        return "valuation_gap"
-    if any(token in normalized for token in ["客户", "收入", "合同", "验证", "查", "供应商", "认证", "permit", "power", "land"]):
+    blocker_terms = [
+        "客户",
+        "收入",
+        "合同",
+        "验证",
+        "查",
+        "供应商",
+        "认证",
+        "permit",
+        "power",
+        "land",
+        "revenue",
+        "customer",
+        "design-win",
+        "design win",
+        "qualification",
+        "qualified",
+        "shipment",
+        "production",
+        "supplier",
+        "contract",
+        "ramp",
+        "design-in",
+        "design in",
+    ]
+    if any(token in normalized for token in blocker_terms):
         return "conclusion_blocker"
+    valuation_terms = [" pe ", "估值", "forward", "eps", "ev/", "市盈率", "valuation"]
+    padded = f" {normalized} "
+    if any(token in padded for token in valuation_terms):
+        return "valuation_gap"
     return "evidence_upgrade"
 
 
@@ -210,6 +237,9 @@ def generate_verification_tasks(report: IndustryReport, review_findings: list[st
 
     for finding in review_findings:
         if "D-level" in finding or "E-level" in finding or "missing" in finding.lower():
+            task_type = classify_followup_task_type(finding)
+            if finding.startswith("Missing valuation data"):
+                task_type = "valuation_gap"
             tasks.append(
                 VerificationTask(
                     id=_task_id(index),
@@ -217,8 +247,8 @@ def generate_verification_tasks(report: IndustryReport, review_findings: list[st
                     linked_claim="review_gate",
                     recommended_sources=["S/A/B/C source upgrade"],
                     expected_evidence_level="B",
-                    priority="high",
-                    task_type="conclusion_blocker",
+                    priority="high" if task_type == "conclusion_blocker" else "medium",
+                    task_type=task_type,
                     impact_if_confirmed="关闭 review gate 缺口。",
                     impact_if_disconfirmed="保持 preliminary 或 exploratory 状态。",
                 )
@@ -300,7 +330,7 @@ def _blocking_tasks(tasks: list[VerificationTask]) -> list[VerificationTask]:
     return [
         task
         for task in _active_tasks(tasks)
-        if task.task_type == "conclusion_blocker" or task.priority == "high"
+        if task.task_type == "conclusion_blocker"
     ]
 
 
@@ -326,11 +356,14 @@ def evaluate_gate(run_dir: Path) -> dict[str, Any]:
     blocking_tasks = _blocking_tasks(tasks)
     blocked_tasks = [task for task in tasks if task.status == "blocked"]
     monitoring_tasks = [task for task in active_tasks if task.task_type == "monitoring"]
+    non_blocking_tasks = [task for task in active_tasks if task not in blocking_tasks]
 
-    can_finish = state.status == "report-ready" and not blocking_tasks
-    can_stop = can_finish or (not active_tasks and bool(blocked_tasks))
+    can_finish_final = state.status == "report-ready" and not blocking_tasks
+    can_finish_snapshot = state.current_round > 0
+    can_finish = can_finish_final
+    can_stop = can_finish_final or can_finish_snapshot or (not active_tasks and bool(blocked_tasks))
 
-    if can_finish:
+    if can_finish_final:
         reason = "report_ready"
     elif blocking_tasks:
         reason = "conclusion_blocker_open"
@@ -346,8 +379,11 @@ def evaluate_gate(run_dir: Path) -> dict[str, Any]:
 
     return {
         "can_finish": can_finish,
+        "can_finish_final": can_finish_final,
+        "can_finish_snapshot": can_finish_snapshot,
         "can_stop": can_stop,
         "reason": reason,
+        "blocking_policy": "Only active conclusion_blocker tasks block final report. High priority controls ordering, not finality.",
         "run_dir": str(run_dir),
         "status": state.status,
         "report_confidence": state.report_confidence,
@@ -355,8 +391,9 @@ def evaluate_gate(run_dir: Path) -> dict[str, Any]:
         "active_task_count": len(active_tasks),
         "blocking_task_count": len(blocking_tasks),
         "blocking_tasks": [_task_payload(task) for task in blocking_tasks],
+        "non_blocking_open_tasks": [_task_payload(task) for task in non_blocking_tasks],
         "open_tasks": [_task_payload(task) for task in active_tasks],
-        "next_command": None if can_finish else f"industry-scout workflow brief {run_dir}",
+        "next_command": None if can_finish_final else f"industry-scout workflow brief {run_dir}",
     }
 
 

@@ -14,7 +14,18 @@
     "supports_company": { "type": "boolean" },
     "supports_industry_layer": { "type": "boolean" },
     "notes": { "type": "string" },
-    "claim_confidence": { "type": "string", "enum": ["low", "medium", "high", "unknown"] }
+    "claim_confidence": { "type": "string", "enum": ["low", "medium", "high", "unknown"] },
+    "claim_type": {
+      "type": "string",
+      "enum": [
+        "unknown",
+        "company_existence",
+        "industry_participation",
+        "layer_criticality",
+        "revenue_exposure",
+        "customer_qualification"
+      ]
+    }
   },
   "additionalProperties": false
 }

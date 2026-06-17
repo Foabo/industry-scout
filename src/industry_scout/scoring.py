@@ -3,6 +3,31 @@ from __future__ import annotations
 from .models import CompanyCandidate, Evidence
 
 
+CORE_CONCLUSION_CLAIM_TYPES = {
+    "industry_participation",
+    "layer_criticality",
+    "revenue_exposure",
+    "customer_qualification",
+}
+
+EXPOSURE_KEYWORDS = {
+    "revenue": "revenue_exposure",
+    "收入": "revenue_exposure",
+    "exposure": "revenue_exposure",
+    "design-win": "customer_qualification",
+    "design win": "customer_qualification",
+    "customer": "customer_qualification",
+    "客户": "customer_qualification",
+    "qualification": "customer_qualification",
+    "qualified": "customer_qualification",
+    "导入": "customer_qualification",
+    "认证": "customer_qualification",
+    "shipment": "revenue_exposure",
+    "production": "revenue_exposure",
+    "ramp": "revenue_exposure",
+}
+
+
 def calculate_company_score(company: CompanyCandidate) -> float:
     total = (
         company.control_point_score * 0.25
@@ -46,7 +71,35 @@ def validate_key_company_evidence(
         warnings.append(f"{company.name}: missing evidence that the company participates in this layer")
     if not any(item.supports_industry_layer for item in linked):
         warnings.append(f"{company.name}: missing evidence that the industry layer is critical")
+    if not any(item.claim_type == "industry_participation" for item in linked):
+        warnings.append(f"{company.name}: missing industry_participation evidence; generic filings or company existence do not prove exposure")
+    if not any(item.claim_type == "layer_criticality" for item in linked):
+        warnings.append(f"{company.name}: missing layer_criticality evidence for why this layer is a bottleneck or profit pool")
+    for required_type in required_exposure_claim_types(company):
+        if not any(item.claim_type == required_type for item in linked):
+            warnings.append(f"{company.name}: missing {required_type} evidence for claims about revenue, design-win, customer qualification, shipment, or production")
     if any(item.evidence_level == "E" for item in linked):
         warnings.append(f"{company.name}: E-level evidence is linked; use only in next verification steps")
     return warnings
 
+
+def core_conclusion_evidence(items: list[Evidence]) -> list[Evidence]:
+    return [item for item in items if item.claim_type in CORE_CONCLUSION_CLAIM_TYPES]
+
+
+def required_exposure_claim_types(company: CompanyCandidate) -> set[str]:
+    text = " ".join(
+        [
+            company.company_type,
+            company.why_it_matters,
+            company.demand_anchor,
+            " ".join(company.reverse_supply_chain),
+            " ".join(company.bottleneck_tests),
+            " ".join(company.next_verification_steps),
+        ]
+    ).lower()
+    required: set[str] = set()
+    for keyword, claim_type in EXPOSURE_KEYWORDS.items():
+        if keyword in text:
+            required.add(claim_type)
+    return required

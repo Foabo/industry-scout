@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from .models import CompanyCandidate, Evidence, IndustryReport
-from .scoring import validate_key_company_evidence
+from .scoring import core_conclusion_evidence, validate_key_company_evidence
 
 
 def confidence_from_evidence_levels(levels: list[str]) -> str:
@@ -23,7 +23,12 @@ def assess_company_confidence(company: CompanyCandidate, evidence_items: list[Ev
     evidence_by_id = {item.id: item for item in evidence_items}
     linked = [evidence_by_id[item_id] for item_id in company.evidence_ids if item_id in evidence_by_id]
     notes = validate_key_company_evidence(company, evidence_items)
-    confidence = confidence_from_evidence_levels([item.evidence_level for item in linked])
+    core_linked = core_conclusion_evidence(linked)
+    confidence = confidence_from_evidence_levels([item.evidence_level for item in core_linked])
+    if any(item.claim_type == "company_existence" for item in linked):
+        notes.append(f"{company.name}: company_existence evidence cannot support core conclusion")
+    if linked and not core_linked:
+        notes.append(f"{company.name}: linked evidence lacks core claim_type; company_existence evidence cannot support core conclusion")
     if notes and confidence == "high":
         confidence = "medium"
     if notes and confidence == "medium":
@@ -51,4 +56,3 @@ def assess_report_confidence(report: IndustryReport) -> tuple[str, list[str]]:
         return "report-ready", notes
     notes.append("关键公司证据达到初步研究标准，但仍需补充交叉验证。")
     return "preliminary", notes
-

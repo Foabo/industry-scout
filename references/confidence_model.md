@@ -23,4 +23,17 @@
 - report-ready：主要 claims 已有交叉验证，D/E 未进入结论，估值和证伪条件齐全。
 
 置信度不代表投资建议，只代表研究结论的证据成熟度。
+# Claim Type Gate
+
+Evidence level only measures source quality. It does not prove the evidence supports the right claim.
+
+Use `claim_type` to separate:
+
+- `company_existence`: the company exists, files reports, or is publicly listed.
+- `industry_participation`: the company participates in the relevant industry layer.
+- `layer_criticality`: the layer is a bottleneck, profit pool, certification gate, or control point.
+- `revenue_exposure`: revenue, order, shipment, capacity, production, or operating exposure.
+- `customer_qualification`: customer adoption, design-win, qualification, certification, or supplier relationship.
+
+`company_existence` cannot raise a core company conclusion to high confidence. Core confidence should be based on the other four claim types.
 

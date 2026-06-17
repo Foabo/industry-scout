@@ -147,6 +147,20 @@ AI 必须把判断写回结构化输入，不能只在聊天中解释。
 
 这个字段是工具边界的重要部分。它把“必须继续验证”和“可以后续监控”分开。
 
+`priority` 只决定处理顺序，不决定能不能最终收尾。`workflow gate` 只把 active `conclusion_blocker` 作为 final blocker。
+
+## 证据 Claim Type
+
+Evidence 除了证据等级，还应标注 `claim_type`：
+
+- `company_existence`：公司存在、上市主体、普通披露文件。
+- `industry_participation`：公司确实处于相关行业环节。
+- `layer_criticality`：该环节为什么关键。
+- `revenue_exposure`：收入、订单、出货、产能或经营暴露。
+- `customer_qualification`：客户导入、design-win、qualification、认证或供应关系。
+
+报告和公司置信度只允许 `industry_participation`、`layer_criticality`、`revenue_exposure`、`customer_qualification` 支撑核心结论。`company_existence` 不能证明行业暴露强度。
+
 ## 持久化目录
 
 默认目录：

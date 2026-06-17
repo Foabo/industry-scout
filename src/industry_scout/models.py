@@ -6,6 +6,14 @@ from typing import Any
 
 EVIDENCE_LEVELS = {"S", "A", "B", "C", "D", "E"}
 CONFIDENCE_LEVELS = {"low", "medium", "high", "unknown"}
+EVIDENCE_CLAIM_TYPES = {
+    "unknown",
+    "company_existence",
+    "industry_participation",
+    "layer_criticality",
+    "revenue_exposure",
+    "customer_qualification",
+}
 
 
 @dataclass
@@ -21,12 +29,16 @@ class Evidence:
     supports_industry_layer: bool
     notes: str = ""
     claim_confidence: str = "unknown"
+    claim_type: str = "unknown"
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Evidence":
         level = str(data.get("evidence_level", "")).upper()
         if level not in EVIDENCE_LEVELS:
             raise ValueError(f"Invalid evidence_level: {level}")
+        claim_type = str(data.get("claim_type", "unknown"))
+        if claim_type not in EVIDENCE_CLAIM_TYPES:
+            raise ValueError(f"Invalid claim_type: {claim_type}")
         return cls(
             id=str(data["id"]),
             claim=str(data["claim"]),
@@ -39,6 +51,7 @@ class Evidence:
             supports_industry_layer=bool(data.get("supports_industry_layer", False)),
             notes=str(data.get("notes", "")),
             claim_confidence=str(data.get("claim_confidence", "unknown")),
+            claim_type=claim_type,
         )
 
 
@@ -90,6 +103,7 @@ class SourceRecord:
             supports_industry_layer=supports_industry_layer,
             notes=notes,
             claim_confidence="unknown",
+            claim_type="unknown",
         )
 
 

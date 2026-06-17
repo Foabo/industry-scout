@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "industry-scout"
-version = "0.4.0"
+version = "0.4.1"
 description = "Agent Skill and CLI for structured industry scouting reports with evidence grading."
 readme = "README.md"
 requires-python = ">=3.11"
