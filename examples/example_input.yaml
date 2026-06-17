@@ -1,0 +1,7 @@
+industry_name: Industrial Inspection Drones
+scope: Drones, sensors, autonomy software, and inspection analytics used for industrial assets.
+region: global
+time_horizon: 12-18 months
+research_purpose: industry mapping and non-advisory candidate discovery
+note: The MVP CLI supports JSON only. Use example_input.json for runnable commands.
+

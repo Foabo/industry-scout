@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Evidence",
+  "type": "object",
+  "required": ["id", "claim", "source_title", "source_type", "evidence_level", "supports_company", "supports_industry_layer"],
+  "properties": {
+    "id": { "type": "string" },
+    "claim": { "type": "string" },
+    "source_title": { "type": "string" },
+    "source_url": { "type": "string" },
+    "source_type": { "type": "string" },
+    "evidence_level": { "type": "string", "enum": ["S", "A", "B", "C", "D", "E"] },
+    "as_of_date": { "type": "string" },
+    "supports_company": { "type": "boolean" },
+    "supports_industry_layer": { "type": "boolean" },
+    "notes": { "type": "string" },
+    "claim_confidence": { "type": "string", "enum": ["low", "medium", "high", "unknown"] }
+  },
+  "additionalProperties": false
+}

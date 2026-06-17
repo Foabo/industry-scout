@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "IndustryReport",
+  "type": "object",
+  "required": ["industry_name", "value_chain_layers", "key_companies", "evidence_appendix"],
+  "properties": {
+    "industry_name": { "type": "string" },
+    "scope": { "type": "string" },
+    "region": { "type": "string" },
+    "time_horizon": { "type": "string" },
+    "research_purpose": { "type": "string" },
+    "one_sentence_thesis": { "type": "string" },
+    "industry_definition": { "type": "string" },
+    "why_now": { "type": "string" },
+    "value_chain_layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "description", "evidence_ids"],
+        "properties": {
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "who_pays": { "type": "string" },
+          "key_cost_drivers": { "type": "array", "items": { "type": "string" } },
+          "profit_pool": { "type": "string" },
+          "bottleneck_strength": { "type": "string" },
+          "representative_companies": { "type": "array", "items": { "type": "string" } },
+          "evidence_ids": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      }
+    },
+    "key_companies": { "type": "array", "items": { "$ref": "company.schema.json" } },
+    "overlooked_companies": { "type": "array", "items": { "$ref": "company.schema.json" } },
+    "catalysts": { "type": "array", "items": { "type": "string" } },
+    "risks": { "type": "array", "items": { "type": "string" } },
+    "disconfirming_evidence": { "type": "array", "items": { "type": "string" } },
+    "evidence_appendix": { "type": "array", "items": { "$ref": "evidence.schema.json" } },
+    "next_steps": { "type": "array", "items": { "type": "string" } },
+    "valuation_snapshots": { "type": "array", "items": { "$ref": "valuation.schema.json" } },
+    "report_confidence": { "type": "string" },
+    "confidence_notes": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

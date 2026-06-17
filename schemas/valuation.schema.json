@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ValuationSnapshot",
+  "type": "object",
+  "required": ["company_name"],
+  "properties": {
+    "company_name": { "type": "string" },
+    "ticker": { "type": ["string", "null"] },
+    "metric_date": { "type": ["string", "null"] },
+    "trailing_pe": { "type": ["number", "null"] },
+    "forward_pe": { "type": ["number", "null"] },
+    "industry_median_pe": { "type": ["number", "null"] },
+    "peer_median_pe": { "type": ["number", "null"] },
+    "historical_pe_median": { "type": ["number", "null"] },
+    "historical_pe_percentile": { "type": ["number", "null"] },
+    "eps_growth_ttm": { "type": ["number", "null"] },
+    "eps_growth_forward_1y": { "type": ["number", "null"] },
+    "eps_growth_forward_3y": { "type": ["number", "null"] },
+    "peg_ratio": { "type": ["number", "null"] },
+    "pe_applicability": { "type": "string", "enum": ["applicable", "limited", "not_applicable", "unknown"] },
+    "valuation_temperature": { "type": "string", "enum": ["cold", "neutral", "warm", "hot", "extreme", "not_applicable", "unknown"] },
+    "valuation_support": { "type": "string", "enum": ["weak", "mixed", "reasonable", "strong", "unknown"] },
+    "multiple_rerating_risk": { "type": "string", "enum": ["low", "medium", "high", "unknown"] },
+    "notes": { "type": "array", "items": { "type": "string" } },
+    "evidence_ids": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EvidenceIntake",
+  "type": "object",
+  "required": ["conclusion_ready", "lead_queue", "verification_queue"],
+  "properties": {
+    "conclusion_ready": {
+      "type": "array",
+      "items": { "$ref": "evidence.schema.json" }
+    },
+    "lead_queue": {
+      "type": "array",
+      "items": { "$ref": "evidence.schema.json" }
+    },
+    "verification_queue": {
+      "type": "array",
+      "items": { "$ref": "evidence.schema.json" }
+    }
+  },
+  "additionalProperties": false
+}
+
